@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>تور ۳۶۰ درجه آپارتمان</title>
+<meta name="claude:search" content="An interactive 360-degree virtual tour of an empty modern apartment with several rooms: two living-room viewpoints, a bedroom and a kitchen view. Drag to look around in every direction, zoom, switch rooms from the bar at the bottom, or let it rotate on its own, like a real-estate virtual tour.">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#111;color:#fff;font:16px/1.5 Vazirmatn,Tahoma,sans-serif;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header{position:fixed;inset-inline:0;top:0;padding:14px 18px;background:linear-gradient(#000a,#0000);pointer-events:none}
+h1{margin:0;font-size:17px;line-height:1.2}
+header p{margin:3px 0 0;font-size:12px;opacity:.85}
+#rooms{position:fixed;bottom:68px;left:50%;transform:translateX(-50%);display:flex;gap:4px;background:#000a;padding:4px;border-radius:24px;max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none}
+#rooms button{white-space:nowrap;flex:0 0 auto}
+nav{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:nowrap;gap:4px;background:#000a;padding:4px;border-radius:24px;max-width:calc(100% - 16px)}
+button{min-width:34px;height:34px;border:0;border-radius:17px;background:#ffffff1f;color:#fff;font:inherit;font-size:12px;padding:0 10px;cursor:pointer;white-space:nowrap}
+button:hover{background:#ffffff38}button:focus-visible{outline:2px solid #fff}
+button[aria-pressed=true]{background:#fff;color:#111}
+#spots{position:fixed;inset:0;pointer-events:none;z-index:2}
+.spot{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;background:#fffe;color:#111;height:30px;border-radius:15px;padding:0 12px;font-size:12px;white-space:nowrap;box-shadow:0 0 0 4px #fff4}
+.spot:hover{background:#fff}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:18px;background:#111a;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load">در حال بارگذاری تصویر ۳۶۰…</div>
+<div id="spots"></div>
+<header><h1>تور ۳۶۰ درجه آپارتمان</h1><p>بکشید تا به اطراف نگاه کنید · اسکرول یا دو انگشت برای زوم</p></header>
+<div id="rooms" role="tablist" aria-label="اتاق‌ها"></div>
+<nav>
+<button id="zin" aria-label="بزرگنمایی">+</button>
+<button id="zout" aria-label="کوچک‌نمایی">−</button>
+<button id="rot" aria-pressed="true">چرخش خودکار</button>
+<button id="fs">تمام‌صفحه</button>
+</nav>
+<script>
+{
+const cv=document.getElementById('c'),gl=cv.getContext('webgl',{antialias:false});
+let yaw=0,pitch=0,fov=85,auto=true,tex=null;
+const vs='attribute vec2 p;varying vec2 v;void main(){v=p;gl_Position=vec4(p,0,1);}';
+const fsrc='precision highp float;varying vec2 v;uniform sampler2D t;uniform float yaw,pitch,tf,asp;'+
+'void main(){vec3 d=normalize(vec3(v.x*tf*asp,v.y*tf,1.0));'+
+'float cp=cos(pitch),sp=sin(pitch);d=vec3(d.x,d.y*cp+d.z*sp,-d.y*sp+d.z*cp);'+
+'float cy=cos(yaw),sy=sin(yaw);d=vec3(d.x*cy+d.z*sy,d.y,-d.x*sy+d.z*cy);'+
+'float lon=atan(d.x,d.z),lat=asin(clamp(d.y,-1.0,1.0));'+
+'gl_FragColor=texture2D(t,vec2(lon/6.2831853+0.5,0.5-lat/3.1415927));}';
+function sh(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);return s}
+const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fsrc));gl.linkProgram(pr);gl.useProgram(pr);
+const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+const U=n=>gl.getUniformLocation(pr,n),uy=U('yaw'),up=U('pitch'),ut=U('tf'),ua=U('asp');
+const scenes=[['living_kitchen_360.jpg','پذیرایی و آشپزخانه',0,85],['bedroom_360.jpg','اتاق خواب',0,85],['bathroom_360.jpg','حمام',-0.35,105]];
+const rooms=document.getElementById('rooms');
+rooms.innerHTML=scenes.map((s,i)=>`<button id="room${i}" role="tab" aria-pressed="false">${s[1]}</button>`).join('');
+let cur=-1;
+function show(i){if(i===cur)return;cur=i;scenes.forEach((s,k)=>document.getElementById('room'+k).setAttribute('aria-pressed',k===i));
+const l=document.getElementById('load');if(l)l.style.display='grid';
+const img=new Image();
+img.onload=()=>{if(cur!==i)return;if(!tex)tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);yaw=0;pitch=scenes[i][2]||0;fov=scenes[i][3]||85;
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,img);if(l)l.style.display='none'};
+img.src=scenes[i][0];try{location.hash='room'+(i+1)}catch(e){}}
+scenes.forEach((s,k)=>document.getElementById('room'+k).onclick=()=>show(k));
+// hotspots: [scene index, lon (rad), lat (rad), label, target scene]
+const spots=[[0,1.31,0.05,'اتاق خواب',1],[1,-2.07,-0.05,'پذیرایی',0],[1,2.07,-0.05,'حمام',2],[2,-0.5,-0.5,'اتاق خواب',1]];
+const spotEl=document.getElementById('spots');
+spots.forEach(s=>{const b=document.createElement('button');b.className='spot';b.textContent=s[3];b.onclick=()=>show(s[4]);spotEl.appendChild(b);s.el=b});
+function proj(lon,lat){
+ const X=Math.cos(lat)*Math.sin(lon),Y=Math.sin(lat),Z=Math.cos(lat)*Math.cos(lon);
+ const cy=Math.cos(yaw),sy=Math.sin(yaw);
+ const x1=X*cy-Z*sy,z1=X*sy+Z*cy,y1=Y;
+ const cp=Math.cos(pitch),sp=Math.sin(pitch);
+ const y0=y1*cp-z1*sp,z0=y1*sp+z1*cp;
+ if(z0<=0.01)return null;
+ const tf=Math.tan(fov*Math.PI/360),asp=innerWidth/innerHeight;
+ const x=x1/(z0*tf*asp),y=y0/(z0*tf);
+ return [(x+1)/2*innerWidth,(1-y)/2*innerHeight];
+}
+function updSpots(){spots.forEach(s=>{
+ const p=cur===s[0]?proj(s[1],s[2]):null;
+ if(!p||p[0]<0||p[0]>innerWidth||p[1]<0||p[1]>innerHeight){s.el.style.display='none';return}
+ s.el.style.display='';s.el.style.left=p[0]+'px';s.el.style.top=p[1]+'px'})}
+const hm=/^#room(\d)$/.exec(location.hash);show(hm&&scenes[hm[1]-1]?hm[1]-1:0);
+function size(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;gl.viewport(0,0,cv.width,cv.height)}
+addEventListener('resize',size);size();
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;if(reduce)auto=false;
+const rot=document.getElementById('rot');rot.setAttribute('aria-pressed',auto);
+let last=performance.now();
+function frame(now){const dt=(now-last)/1000;last=now;
+if(auto&&!drag)yaw+=dt*0.08;
+if(tex){gl.uniform1f(uy,yaw);gl.uniform1f(up,pitch);gl.uniform1f(ut,Math.tan(fov*Math.PI/360));gl.uniform1f(ua,cv.width/cv.height);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}updSpots();
+requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+const clampP=()=>{pitch=Math.max(-1.5,Math.min(1.5,pitch))},zoom=f=>{fov=Math.max(30,Math.min(110,f))};
+let drag=false,px=0,py=0;const pts=new Map();let pd=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,e);drag=true;px=e.clientX;py=e.clientY;
+if(pts.size===2){const[a,c]=[...pts.values()];pd=Math.hypot(a.clientX-c.clientX,a.clientY-c.clientY)}});
+cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,e);
+if(pts.size===2){const[a,c]=[...pts.values()],d=Math.hypot(a.clientX-c.clientX,a.clientY-c.clientY);if(pd)zoom(fov*pd/d);pd=d;return}
+const k=fov/innerHeight*Math.PI/180;yaw-=(e.clientX-px)*k;pitch+=(e.clientY-py)*k;clampP();px=e.clientX;py=e.clientY});
+const up2=e=>{pts.delete(e.pointerId);pd=0;if(!pts.size)drag=false;else{const r=[...pts.values()][0];px=r.clientX;py=r.clientY}};
+cv.addEventListener('pointerup',up2);cv.addEventListener('pointercancel',up2);
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(fov*Math.exp(e.deltaY*0.001))},{passive:false});
+addEventListener('keydown',e=>{const s=0.08;if(e.key==='ArrowLeft')yaw-=s;else if(e.key==='ArrowRight')yaw+=s;else if(e.key==='ArrowUp'){pitch+=s;clampP()}else if(e.key==='ArrowDown'){pitch-=s;clampP()}});
+document.getElementById('zin').onclick=()=>zoom(fov/1.2);
+document.getElementById('zout').onclick=()=>zoom(fov*1.2);
+rot.onclick=()=>{auto=!auto;rot.setAttribute('aria-pressed',auto)};
+document.getElementById('fs').onclick=()=>{try{document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}};
+}
+
+</script>
+</body>
+</html>
